@@ -38,6 +38,7 @@
   .pic.add .ic{font-size:30px}
   .pic .del{position:absolute;top:6px;right:6px;width:30px;height:30px;border-radius:50%;background:rgba(0,0,0,.55);
     color:#fff;font-size:16px;line-height:30px;text-align:center;padding:0}
+  .pic .ing{position:absolute;top:6px;left:6px;padding:3px 8px;border-radius:999px;background:var(--ok);color:#073;font-size:11px;font-weight:700}
   .ver{color:#6d6690;font-size:12px;margin-top:26px;text-align:center}
   .chips{display:flex;flex-wrap:wrap;gap:8px}
   .chip{padding:10px 14px;border-radius:999px;background:var(--panel);font-size:15px;min-width:64px}
@@ -358,10 +359,10 @@ function addPhotoTile(id, canvas, n){
   x.onclick = async ev => { ev.stopPropagation(); if(!confirm('이 사진을 지울까요?')) return;
     try{ await PDB.del(id); }catch(e){}
     delete photoCache[id]; tile.remove();
-    const sv = store.get('jp-save', null); if(sv && sv.picId === id){ store.set('jp-save', null); updateResume(); }
-    if(selPic === id){ selPic = 'sunset'; store.set('jp-pic', selPic); } markPics(); };
+    Saves.set(id, null);
+    if(selPic === id){ selPic = 'sunset'; store.set('jp-pic', selPic); } updateResume(); };
   tile.append(thumbOf(canvas), l, x);
-  tile.onclick = () => { selPic = id; store.set('jp-pic', selPic); markPics(); };
+  tile.onclick = () => { selPic = id; store.set('jp-pic', selPic); updateResume(); };
   $('#addPic').after(tile); return tile;
 }
 async function loadPhotos(){
@@ -371,8 +372,17 @@ async function loadPhotos(){
   if(!document.querySelector(`.pic[data-id="${selPic}"]`)) selPic = 'sunset';
   markPics();
 }
+/* ----- 그림별 저장 ----- */
+const Saves = {
+  all(){ let m = store.get('jp-saves', null);
+    if(!m){ m = {}; const old = store.get('jp-save', null); if(old && old.picId) m[old.picId] = old; store.set('jp-saves', m); store.set('jp-save', null); }
+    return m; },
+  get(id){ return this.all()[id] || null; },
+  set(id, v){ const m = this.all(); if(v) m[id] = v; else delete m[id]; store.set('jp-saves', m); }
+};
 function updateResume(){
-  const sv = store.get('jp-save', null), b = $('#resumeBtn');
+  markPics();
+  const sv = Saves.get(selPic), b = $('#resumeBtn');
   b.style.display = sv ? '' : 'none'; if(sv) b.textContent = `이어하기 (${sv.n}조각)`;
 }
 
@@ -382,7 +392,7 @@ function buildHome(){
     const d = document.createElement('div'); d.className = 'pic'; d.dataset.id = sc.id;
     const c = document.createElement('canvas'); c.width = 320; c.height = 240;
     d.append(c); const l = document.createElement('div'); l.className = 'lbl'; l.textContent = sc.name; d.append(l);
-    d.onclick = () => { selPic = sc.id; store.set('jp-pic', selPic); markPics(); };
+    d.onclick = () => { selPic = sc.id; store.set('jp-pic', selPic); updateResume(); };
     pics.append(d);
     // 썸네일은 조금씩 나눠 그려서 첫 화면이 빨리 뜨게
     setTimeout(() => c.getContext('2d').drawImage(sceneCanvas(sc), 0, 0, 320, 240), 30);
@@ -392,7 +402,11 @@ function buildHome(){
     b.innerHTML = `${n}조각<small>${lab}</small>`; b.onclick = () => { selSize = n; store.set('jp-size', n); markSizes(); }; sz.append(b); });
   markPics(); markSizes(); showRecords();
 }
-function markPics(){ document.querySelectorAll('.pic[data-id]').forEach(p => p.classList.toggle('sel', p.dataset.id === selPic)); }
+function markPics(){ const m = Saves.all();
+  document.querySelectorAll('.pic[data-id]').forEach(p => { p.classList.toggle('sel', p.dataset.id === selPic);
+    let b = p.querySelector('.ing'); const sv = m[p.dataset.id];
+    if(sv && !b){ b = document.createElement('div'); b.className = 'ing'; p.append(b); }
+    if(sv) b.textContent = `진행 중 · ${sv.n}조각`; else if(b) b.remove(); }); }
 function markSizes(){ document.querySelectorAll('.chip').forEach(p => p.classList.toggle('sel', +p.dataset.n === selSize)); }
 function showRecords(){
   const best = store.get('jp-best', {}), box = $('#records'); box.innerHTML = '';
@@ -411,7 +425,7 @@ $('#file').addEventListener('change', e => {
     const id = 'p-' + Date.now();
     photoCache[id] = c;
     const n = document.querySelectorAll('.pic[data-id^="p-"]').length + 1;
-    addPhotoTile(id, c, n); selPic = id; store.set('jp-pic', selPic); markPics();
+    addPhotoTile(id, c, n); selPic = id; store.set('jp-pic', selPic); updateResume();
     c.toBlob(blob => { if(!blob) return;
       PDB.put({ id, blob, t: Date.now() }).then(() => toast('사진을 저장했어요'))
         .catch(() => toast('사진 저장에 실패했어요 (이번에만 사용 가능)')); }, 'image/jpeg', .9);
@@ -716,7 +730,7 @@ function finish(){
   G.elapsed = clockSecs(); G.finished = true; G.running = false;
   const secs = Math.floor(clockSecs());
   $('#timer').textContent = fmt(secs);
-  store.set('jp-save', null); updateResume();
+  Saves.set(G.picId, null); updateResume();
   const best = store.get('jp-best', {}), prev = best[G.n];
   let msg = prev ? `최고 기록 ${fmt(prev)}` : '';
   if(!prev || secs < prev){ best[G.n] = secs; store.set('jp-best', best); msg = prev ? '🏆 새 최고 기록!' : '🏆 첫 기록!'; }
@@ -740,13 +754,13 @@ function confetti(){
 function saveGame(){
   if(!G || G.finished) return;
   const el = Math.floor(clockSecs());
-  store.set('jp-save', { picId: G.picId, n: G.n, cols: G.cols, rows: G.rows, elapsed: el, hints: G.hints,
+  Saves.set(G.picId, { picId: G.picId, n: G.n, cols: G.cols, rows: G.rows, elapsed: el, hints: G.hints,
     pieces: G.pieces.map(p => [p.ux, p.uy, p.locked ? 1 : 0, p.edges]),
     groups: groupsOf(G.pieces).map(g => g.map(p => p.id)), order: G.order.map(p => p.id) });
   updateResume();
 }
 async function loadGame(){
-  const s = store.get('jp-save', null); if(!s) return false;
+  const s = Saves.get(selPic); if(!s) return false;
   const src = await getSource(s.picId); if(!src) return false;
   newGame(src, s.n, s.picId, false);
   if(G.cols !== s.cols || G.rows !== s.rows) return true;
@@ -761,6 +775,7 @@ async function loadGame(){
 /* ----- 화면 전환 ----- */
 function show(id){ document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id)); }
 async function startGame(){
+  if(Saves.get(selPic) && !confirm('이 그림은 진행 중인 퍼즐이 있어요.\n처음부터 새로 시작할까요?')) return;
   const src = await getSource(selPic);
   if(!src){ toast('그림을 먼저 골라주세요'); return; }
   show('game'); history.pushState({ game:1 }, '');
@@ -773,7 +788,7 @@ function goHome(fromPop){
   if(!fromPop && history.state && history.state.game) history.back();
 }
 $('#startBtn').onclick = startGame;
-$('#resumeBtn').onclick = () => { show('game'); history.pushState({ game:1 }, ''); requestAnimationFrame(async () => { if(!(await loadGame())){ toast('저장된 퍼즐을 열 수 없어요'); store.set('jp-save', null); updateResume(); goHome(false); } }); };
+$('#resumeBtn').onclick = () => { show('game'); history.pushState({ game:1 }, ''); requestAnimationFrame(async () => { if(!(await loadGame())){ toast('저장된 퍼즐을 열 수 없어요'); Saves.set(selPic, null); updateResume(); goHome(false); } }); };
 $('#backBtn').onclick = () => goHome(false);
 $('#homeBtn2').onclick = () => goHome(false);
 $('#againBtn').onclick = () => { const { src, n, picId } = G; newGame(src, n, picId); };
