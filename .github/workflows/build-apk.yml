@@ -41,11 +41,6 @@ jobs:
           sed -i "s/versionName \"1.0\"/versionName \"${VERSION_NAME}\"/" android/app/build.gradle
           grep -E "versionCode|versionName" android/app/build.gradle
 
-      - name: 고정 서명키 사용 (매번 같은 키로 서명해야 업데이트 설치 가능)
-        run: |
-          mkdir -p ~/.android
-          cp keystore/debug.keystore ~/.android/debug.keystore
-
       - name: 앱 아이콘 만들기
         run: npx capacitor-assets generate --android --iconBackgroundColor '#1d1a2b' --splashBackgroundColor '#1d1a2b'
         continue-on-error: true
@@ -53,14 +48,26 @@ jobs:
       - name: 웹 파일 복사
         run: npx cap sync android
 
-      - name: APK 빌드
+      - name: APK 빌드 (항상 같은 서명키로 서명 → 업데이트 설치 가능)
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleRelease --no-daemon \
+            -Pandroid.injected.signing.store.file="$GITHUB_WORKSPACE/keystore/debug.keystore" \
+            -Pandroid.injected.signing.store.password=android \
+            -Pandroid.injected.signing.key.alias=androiddebugkey \
+            -Pandroid.injected.signing.key.password=android
 
       - name: APK 이름 정리
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk jigsaw-puzzle.apk
+        run: cp android/app/build/outputs/apk/release/app-release.apk jigsaw-puzzle.apk
+
+      - name: 서명키 확인 (다르면 빌드 실패 처리)
+        run: |
+          EXPECT=$(keytool -list -v -keystore keystore/debug.keystore -storepass android | grep 'SHA256:' | head -1 | awk '{print $2}')
+          GOT=$(keytool -printcert -jarfile jigsaw-puzzle.apk | grep 'SHA256:' | head -1 | awk '{print $2}')
+          echo "keystore: $EXPECT"
+          echo "apk     : $GOT"
+          test "$EXPECT" = "$GOT"
 
       - name: APK 올리기 (Actions)
         uses: actions/upload-artifact@v4
