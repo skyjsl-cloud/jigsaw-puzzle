@@ -6,12 +6,15 @@
 - 기본 그림 6종 + 내 사진(갤러리/카메라)
 - 9 ~ 100조각, 조각끼리 맞물림, 보드 제자리 맞춤
 - 힌트(보드에 흐린 그림), 원본 보기, 테두리 조각 모으기, 섞기
-- 조각 수별 최고 기록, 중간에 나가도 이어하기 (기본 그림만)
+- 추가한 사진은 앱을 꺼도 계속 보관 (✕로 삭제)
+- 조각 수별 최고 기록, 중간에 나가거나 앱이 꺼져도 이어하기 (사진 퍼즐 포함)
 
 ## APK 받기
-1. 이 저장소에 push 하면 GitHub Actions가 자동으로 빌드합니다.
-2. 저장소 → **Actions** → 최근 "APK 빌드" 실행 → 아래 **Artifacts**의 `jigsaw-puzzle-apk` 다운로드
-3. 압축을 풀고 `jigsaw-puzzle.apk`를 폰에 옮겨 설치 (출처를 알 수 없는 앱 허용 필요)
+push 하면 GitHub Actions가 자동으로 빌드하고 **Releases**에 올립니다.
+
+- 최신 APK 바로 받기: https://github.com/skyjsl-cloud/jigsaw-puzzle/releases/latest/download/jigsaw-puzzle.apk
+- 빌드할 때마다 버전 번호(1.0.N)가 올라가고 같은 서명키(`keystore/debug.keystore`)를 쓰므로,
+  새 APK를 설치하면 **기존 앱 위에 업데이트**되고 사진·기록·이어하기가 그대로 유지됩니다.
 
 수동 실행: Actions → APK 빌드 → **Run workflow**
 
