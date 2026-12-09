@@ -71,7 +71,14 @@
 
   #preview{position:absolute;inset:0;background:rgba(0,0,0,.7);display:none;align-items:center;justify-content:center;z-index:5;padding:30px}
   #preview.on{display:flex}
-  #preview canvas{max-width:100%;max-height:100%;border-radius:10px;box-shadow:0 10px 40px #000}
+  #preview{flex-direction:column;gap:14px;background:rgba(0,0,0,.82)}
+  #preview canvas{max-width:100%;max-height:calc(100% - 110px);border-radius:10px;box-shadow:0 10px 40px #000;min-height:0}
+  #pvTitle{font-size:20px;font-weight:700;text-align:center}
+  #pvSub{font-size:14px;color:#d8cfc4;text-align:center}
+  #pvBar{width:min(320px,70vw);height:6px;border-radius:3px;background:rgba(255,255,255,.15);overflow:hidden}
+  #pvBar i{display:block;height:100%;width:100%;background:var(--accent);transform-origin:left}
+  .tb .hc{display:inline-block;min-width:20px;height:20px;line-height:20px;border-radius:10px;background:var(--accent2);color:#fff;font-size:12px;font-weight:700;margin-left:2px}
+  .tb.off{opacity:.45}
 
   #done{position:absolute;inset:0;display:none;align-items:center;justify-content:center;z-index:6;background:rgba(0,0,0,.35)}
   #done.on{display:flex}
@@ -126,13 +133,12 @@
   <canvas id="cv"></canvas>
   <div class="top" id="topbar">
     <button class="tb" id="backBtn" aria-label="홈">←</button>
-    <button class="tb" id="hintBtn">🖼<span class="t">힌트</span></button>
+    <button class="tb" id="hintBtn">💡<span class="t">힌트</span><span class="hc" id="hintCnt">3</span></button>
     <div class="stat"><b id="timer">0:00</b><div id="count">0 / 0</div></div>
-    <button class="tb" id="viewBtn">👁<span class="t">원본</span></button>
     <button class="tb" id="edgeBtn">⬚<span class="t">테두리</span></button>
     <button class="tb" id="shuffleBtn">🔀<span class="t">섞기</span></button>
   </div>
-  <div id="preview"><canvas id="pvc"></canvas></div>
+  <div id="preview"><div id="pvTitle"></div><canvas id="pvc"></canvas><div id="pvBar"><i></i></div><div id="pvSub"></div></div>
   <div id="done">
     <div class="card">
       <div class="em">🎉</div>
@@ -422,7 +428,8 @@ let G = null;               // 현재 게임 상태
 let W, H, DPR, L = {};      // 화면/배치 정보
 let dirty = true, drag = null;
 
-function newGame(src, n, picId){
+const HINTS = 3, INTRO_SEC = 5, HINT_SEC = 3;
+function newGame(src, n, picId, intro = true){
   // 그림 비율: 3:4 ~ 4:3 사이로 가운데를 잘라서 사용
   let ar = src.width / src.height; ar = Math.max(.75, Math.min(4/3, ar));
   let sw = src.width, sh = src.height;
@@ -445,13 +452,43 @@ function newGame(src, n, picId){
   }
   pieces.forEach(p => p.group = [p]);
   G = { src, crop, ar, cols, rows, pieces, order: pieces.slice().sort(() => R() - .5), n, picId,
-        placed:0, start: performance.now(), elapsed:0, running:true, hint: store.get('jp-hint', true), finished:false };
-  $('#hintBtn').classList.toggle('on', G.hint);
+        placed:0, start: performance.now(), elapsed:0, running:true, hints: HINTS, finished:false };
+  updateHint();
   $('#done').classList.remove('on');
   layout(true);
   updateCount();
   setTimeout(saveGame, 0);
+  if(intro) showPicture('완성 그림을 잘 보세요!', INTRO_SEC, '화면을 누르면 바로 시작해요');
 }
+
+/* ----- 시간 (그림 보는 동안은 멈춤) ----- */
+const clockSecs = () => G.running ? (performance.now() - G.start)/1000 + G.elapsed : G.elapsed;
+function pauseClock(){ if(G && G.running){ G.elapsed = clockSecs(); G.running = false; } }
+function resumeClock(){ if(G && !G.running && !G.finished){ G.start = performance.now(); G.running = true; } }
+
+/* ----- 그림 보여주기 (시작할 때 / 힌트) ----- */
+let pv = null;
+function showPicture(title, secs, sub){
+  closePicture(true);
+  const c = $('#pvc'); c.width = Math.round(G.crop.w); c.height = Math.round(G.crop.h);
+  c.getContext('2d').drawImage(G.src, G.crop.x, G.crop.y, G.crop.w, G.crop.h, 0, 0, c.width, c.height);
+  $('#pvTitle').textContent = title;
+  pauseClock(); $('#preview').classList.add('on');
+  const bar = $('#pvBar i'), t0 = performance.now();
+  pv = { raf: 0 };
+  const tick = () => { const left = secs - (performance.now() - t0)/1000;
+    if(left <= 0){ closePicture(); return; }
+    bar.style.transform = `scaleX(${left/secs})`;
+    $('#pvSub').textContent = `${Math.ceil(left)}초 · ${sub}`;
+    pv.raf = requestAnimationFrame(tick); };
+  tick();
+}
+function closePicture(silent){
+  if(!pv) return; cancelAnimationFrame(pv.raf); pv = null;
+  $('#preview').classList.remove('on');
+  if(!silent && $('#game').classList.contains('on') && !document.hidden) resumeClock();
+}
+function updateHint(){ $('#hintCnt').textContent = G.hints; $('#hintBtn').classList.toggle('off', G.hints <= 0); }
 
 /* ----- 조각 모양 ----- */
 // 한쪽 변 위의 볼록/오목 모양 (대칭형, 0.5 기준)
@@ -557,8 +594,7 @@ function draw(){
   ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = 18; ctx.fillStyle = '#4a3d36';
   ctx.fillRect(bx-6, by-6, bw+12, bh+12); ctx.restore();
   ctx.fillStyle = '#2d2420'; ctx.fillRect(bx, by, bw, bh);
-  if(G.hint){ ctx.globalAlpha = .22; ctx.drawImage(G.src, G.crop.x, G.crop.y, G.crop.w, G.crop.h, bx, by, bw, bh); ctx.globalAlpha = 1; }
-  else { ctx.strokeStyle = 'rgba(255,255,255,.05)'; ctx.lineWidth = 1; ctx.beginPath();
+  { ctx.strokeStyle = 'rgba(255,255,255,.07)'; ctx.lineWidth = 1; ctx.beginPath();
     for(let c=1;c<G.cols;c++){ ctx.moveTo(bx+c*pw, by); ctx.lineTo(bx+c*pw, by+bh); }
     for(let r=1;r<G.rows;r++){ ctx.moveTo(bx, by+r*ph); ctx.lineTo(bx+bw, by+r*ph); } ctx.stroke(); }
   // 조각
@@ -580,7 +616,7 @@ function draw(){
       ctx.restore(); dirty = true; } }
 }
 function loop(){
-  if(G && G.running && !G.finished){ const s = Math.floor((performance.now() - G.start)/1000 + G.elapsed);
+  if(G && G.running && !G.finished){ const s = Math.floor(clockSecs());
     if(s !== G.shown){ G.shown = s; $('#timer').textContent = fmt(s); } }
   if(dirty){ dirty = false; draw(); }
   requestAnimationFrame(loop);
@@ -677,8 +713,8 @@ function fanfare(){
 
 /* ----- 완성 ----- */
 function finish(){
-  G.finished = true; G.running = false;
-  const secs = Math.floor((performance.now() - G.start)/1000 + G.elapsed);
+  G.elapsed = clockSecs(); G.finished = true; G.running = false;
+  const secs = Math.floor(clockSecs());
   $('#timer').textContent = fmt(secs);
   store.set('jp-save', null); updateResume();
   const best = store.get('jp-best', {}), prev = best[G.n];
@@ -703,8 +739,8 @@ function confetti(){
 /* ----- 저장 / 이어하기 ----- */
 function saveGame(){
   if(!G || G.finished) return;
-  const el = Math.floor((performance.now() - G.start)/1000 + G.elapsed);
-  store.set('jp-save', { picId: G.picId, n: G.n, cols: G.cols, rows: G.rows, elapsed: el,
+  const el = Math.floor(clockSecs());
+  store.set('jp-save', { picId: G.picId, n: G.n, cols: G.cols, rows: G.rows, elapsed: el, hints: G.hints,
     pieces: G.pieces.map(p => [p.ux, p.uy, p.locked ? 1 : 0, p.edges]),
     groups: groupsOf(G.pieces).map(g => g.map(p => p.id)), order: G.order.map(p => p.id) });
   updateResume();
@@ -712,11 +748,12 @@ function saveGame(){
 async function loadGame(){
   const s = store.get('jp-save', null); if(!s) return false;
   const src = await getSource(s.picId); if(!src) return false;
-  newGame(src, s.n, s.picId);
+  newGame(src, s.n, s.picId, false);
   if(G.cols !== s.cols || G.rows !== s.rows) return true;
   G.pieces.forEach((p,i) => { const d = s.pieces[i]; p.ux = d[0]; p.uy = d[1]; p.locked = !!d[2]; p.edges = d[3]; });
   s.groups.forEach(ids => { const g = ids.map(i => G.pieces[i]); g.forEach(p => p.group = g); });
   G.order = s.order.map(i => G.pieces[i]); G.elapsed = s.elapsed; G.start = performance.now();
+  G.hints = s.hints == null ? HINTS : s.hints; updateHint();
   G.placed = G.pieces.filter(p => p.locked).length; updateCount();
   layout(false); return true;
 }
@@ -731,7 +768,7 @@ async function startGame(){
 }
 function goHome(fromPop){
   if(G && !G.finished) saveGame();
-  $('#preview').classList.remove('on'); $('#done').classList.remove('on');
+  closePicture(true); $('#done').classList.remove('on');
   show('home'); showRecords();
   if(!fromPop && history.state && history.state.game) history.back();
 }
@@ -741,7 +778,12 @@ $('#backBtn').onclick = () => goHome(false);
 $('#homeBtn2').onclick = () => goHome(false);
 $('#againBtn').onclick = () => { const { src, n, picId } = G; newGame(src, n, picId); };
 addEventListener('popstate', () => { if($('#game').classList.contains('on')) goHome(true); });
-$('#hintBtn').onclick = () => { G.hint = !G.hint; store.set('jp-hint', G.hint); $('#hintBtn').classList.toggle('on', G.hint); dirty = true; };
+$('#hintBtn').onclick = () => {
+  if(!G || G.finished) return;
+  if(G.hints <= 0){ toast('힌트를 다 썼어요'); return; }
+  G.hints--; updateHint(); saveGame();
+  showPicture(`힌트 (남은 힌트 ${G.hints}번)`, HINT_SEC, '화면을 누르면 닫혀요');
+};
 $('#shuffleBtn').onclick = () => { scatter(G.pieces.filter(p => !p.locked)); G.order.sort((a,b) => (a.locked?0:1) - (b.locked?0:1) || Math.random() - .5); dirty = true; };
 $('#edgeBtn').onclick = () => {
   // 테두리 조각만 보드 가까이 위로 모아주기
@@ -749,18 +791,13 @@ $('#edgeBtn').onclick = () => {
   if(!list.length){ toast('남은 테두리 조각이 없어요'); return; }
   scatter(list); G.order = G.order.filter(p => !list.includes(p)).concat(list); dirty = true; toast(`테두리 조각 ${list.length}개를 위로 올렸어요`);
 };
-$('#viewBtn').onclick = () => {
-  const c = $('#pvc'); c.width = Math.round(G.crop.w); c.height = Math.round(G.crop.h);
-  c.getContext('2d').drawImage(G.src, G.crop.x, G.crop.y, G.crop.w, G.crop.h, 0, 0, c.width, c.height);
-  $('#preview').classList.add('on');
-};
-$('#preview').onclick = () => $('#preview').classList.remove('on');
+$('#preview').onclick = () => closePicture();
 
 addEventListener('resize', () => { if(G && $('#game').classList.contains('on')) layout(false); else layout(false); });
 document.addEventListener('visibilitychange', () => {
   if(!G || G.finished) return;
-  if(document.hidden){ G.elapsed += (performance.now() - G.start)/1000; G.running = false; saveGame(); }
-  else { G.start = performance.now(); G.running = true; }
+  if(document.hidden){ pauseClock(); saveGame(); }
+  else if(!pv) resumeClock();
 });
 
 buildHome(); updateResume(); loadPhotos();
